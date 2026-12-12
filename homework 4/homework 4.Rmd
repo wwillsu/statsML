@@ -1,0 +1,181 @@
+---
+title: "Homework Assignment 4"
+author: "William Su"
+date: "`r format(Sys.Date(), '%B %d, %Y')`"
+output: pdf_document
+---
+
+
+```{r setup, echo=FALSE}
+library(knitr)
+library(tidyverse)
+library(dendextend)
+library(e1071)
+# set global chunk options: images will be 7x5 inches
+knitr::opts_chunk$set(fig.width=7, fig.height=5)
+options(digits = 4)
+
+## indents are for indenting r code as formatted text
+## They may need to be adjusted depending on your OS
+# if your output looks odd, increase or decrease indent
+indent1 = '    '
+indent2 = '        '
+indent3 = '            '
+```
+
+
+# 1. Clustering and dimension reduction for gene expression data (30 pts)
+
+This problem involves the analysis of gene expression data from 327 subjects from Yeoh et al (2002). The data set includes abundance levels for 3141 genes and a class label indicating one of 7 leukemia subtypes the patient was diagnosed with. The paper describing their analysis of this data can be found here. Read in the csv data in leukemia_data.csv, which is available in Assignment 4 on Canvas.
+
+```{r, message=FALSE}
+leukemia_data <- read_csv("leukemia_data.csv")
+
+head(leukemia_data)
+```
+
+Note that when you read in the data, there might be a warning message about the Duplicated column names. read_csv will automatically take care of the duplicated column names, and we will not worry about it.
+
+(a). The class of the first column of leukemia_data, Type, is set to character by default. (1 pts) Convert the Type column to a factor. (2 pts) Use the table command to print the number of patients with each leukemia subtype. (1 pts) Which leukemia subtype occurs the least in this data?
+
+```{r}
+leukemia_data<- leukemia_data %>% mutate(Type = as.factor(Type))
+
+table(leukemia_data$Type)
+```
+
+BCR-ABL occurs the least in this data.
+
+(b). (2 pts) Run PCA on the leukemia data using prcomp function with scale=TRUE and center=TRUE (this scales each gene to have mean 0 and variance 1). Make sure you exclude the Type column when you run the PCA function (we are only interested in the unsupervised learning regime for now, where our focus is on reducing the dimension of the gene expression values). (2 pts) Plot the proportion of variance explained by each principal component (PVE) and the cumulative PVE.
+
+```{r pca}
+pr <- prcomp(leukemia_data[, -1], scale.=TRUE, center=TRUE)
+
+pr.var <- pr$sdev^2
+
+pve <- pr.var / sum(pr$sdev^2)
+plot(pve * 100, main="PVE vs. PC's", xlab="PC's", ylab="PVE (%)")
+
+pve.cum <- cumsum(pve)
+plot(pve.cum * 100, main="Cumulative PVE vs. PC's", xlab="PC's", ylab="Cumulative PVE (%)")
+abline(h=90)
+```
+
+(2 pts) How many PCs do we need in order to explain 90% of the total variation in the data?
+
+`r which(pve.cum >= 0.9)[1]` PC's.
+
+(c). (2 pts) Use the results of PCA to project the data into the first two principal component dimensions, i.e., compute the scores vectors for the first two PCs. Plot the data as a scatter plot using plot function with col=plot_colors where plot_colors is defined as
+
+```{r}
+rainbow_colors <- rainbow(7)
+plot_colors <- rainbow_colors[as.factor(leukemia_data$Type)]
+
+pc1 <- pr$x[, 1]
+pc2 <- pr$x[, 2]
+
+plot(x=pc1, y=pc2, col=plot_colors, cex=0.5)
+text(x=pc1, y=pc2, labels=leukemia_data$Type, col=plot_colors, cex=0.5)
+```
+
+This will color the points according to the leukemia subtype. (2 pts) Add the leukemia type labels to the plot using text with labels argument set to the leukemia type and the col to plot_colors (it may help legibility to make the points on the plot very small by setting cex to a small number). (2 pts) Which group is most clearly separated from the others along the PC2 axis? (2 pts) Which genes have the highest absolute loadings for PC1 (the genes that have the largest (absolute) weights in the weighted average used to create the new variable PC1)? You can find these by taking the absolute values of the first principal component loadings and sorting them. Print the first 6 genes in this sorted vector using the head function.
+
+T-ALL is most clearly separated from the others along the PC2 axis.
+
+```{r}
+head(sort(abs(pr$rotation[, 1]), decreasing=TRUE), 6)
+```
+
+(d). PCA orders the principal components according to the amount of total variation in the data that they explain. This does not mean, however, that the principal components are sorted in terms of how useful they are at capturing variation between the leukemia groups. For example, if gene expression varied significantly with age and gender (independent of leukemia status), the first principal components could reflect genetic variation due to age and gender, but not to leukemia. (4 pts) See if the 3rd PC is better at discriminating between leukemia types by plotting the data projected onto the first and third principal components (not the second).
+
+```{r}
+pc3 <- pr$x[, 3]
+
+plot(x=pc1, y=pc3, col=plot_colors, cex=0.5)
+text(x=pc1, y=pc3, labels=leukemia_data$Type, col=plot_colors, cex=0.5)
+```
+
+The 3rd PC is better at discriminating between leukemia types. The clusters are better seperated, especially Hyperdip50.
+
+(e.) (2 pts) Use the filter command to create a new dataframe (or a tibble if you’d like) leukemia_subset by subsetting to include only rows for which Type is either T-ALL, TEL-AML1, or Hyperdip50. (2 pts) Compute a euclidean distance matrix between the subjects using the dist function and then run hierarchical clustering using complete linkage. (2 pts) Plot two dendrograms based on the hierarchical clustering result. In the first plot, force 3 leukemia types to be the labels of terminal nodes, color the branches and labels to have 3 groups and rotate the dendrogram counter-clockwise to have all the terminal nodes on the right. (2 pts) In the second plot, do all the same things except that this time color all the branches and labels to have 5 groups. See Lab 8 for the use of dendextend.
+
+```{r}
+leukemia_subset <- filter(leukemia_data, 
+                          Type == "T-ALL" | Type == "TEL-AML1" | Type == "Hyperdip50")
+
+leukemia.dist <- dist(leukemia_subset[, -1])
+leukemia.hclust <- hclust(leukemia.dist)
+
+dend1 <- as.dendrogram(leukemia.hclust)
+dend1 <- set_labels(dend1, leukemia_subset$Type[labels(dend1)])
+dend1 <- color_branches(dend1, k=3)
+dend1 <- color_labels(dend1, k=3)
+plot(dend1, horiz=TRUE)
+
+dend2 <- dend1
+dend2 <- color_branches(dend2, k=5)
+dend2 <- color_labels(dend2, k=5)
+plot(dend2, horiz=TRUE)
+```
+
+# 2. An SVMs prediction of drug use (12 pts)
+
+In this problem we return to an analysis of the drug use dataset. Load the drug use data using read_csv:
+
+```{r}
+drug <- read_csv('drug.csv',
+                 col_names=c('ID','Age','Gender','Education','Country',
+                             'Ethnicity','Nscore',
+                             'Escore','Oscore','Ascore','Cscore',
+                             'Impulsive','SS','Alcohol','Amphet','Amyl','Benzos',
+                             'Caff','Cannabis', 'Choc','Coke','Crack','Ecstasy',
+                             'Heroin','Ketamine','Legalh','LSD','Meth',
+                             'Mushrooms','Nicotine','Semer','VSA'))
+```
+
+a) (2 pts) Split the data into training and test data. Use a random sample of 1000 observations for the training data and the rest as test data. (2 pts) Similar to what we have done in homework 3, define a new factor response variable recent_nicotine_use which is "Yes" if a person has used nicotine within a year, and "No" otherwise. This can be done by checking if the Nicotine variable is greater than or equal to CL3. Use a support vector machine to predict recent_nicotine_use using only the subset of predictors between Age and SS variables. Use a “radial” kernel and a cost of 1. (2 pts) Generate and print the confusion matrix of the predictions against the test data. See Lab 9 for the use of function svm.
+
+```{r indent=indent1}
+set.seed(123)
+
+sample <- sample(nrow(drug), 1000)
+
+drug <- drug %>% mutate(recent_nicotine_use = factor(ifelse(Nicotine >= 'CL3', 
+                                                           'YES', 'NO')))
+
+drug <- drug[, c('Age','Gender','Education','Country', 'Ethnicity',
+                 'Nscore', 'Escore','Oscore','Ascore','Cscore',
+                 'Impulsive','SS', 'recent_nicotine_use')]
+ 
+drug.train <- drug[sample,]
+drug.test <- drug[-c(sample),]
+
+svm.fit <- svm(recent_nicotine_use ~ ., data=drug.train, kernel="radial", cost=1)
+
+drug.test.x <- drug.test[, -ncol(drug.test)]
+drug.test.y <- drug.test$recent_nicotine_use
+
+drug.test.y_hat <- predict(svm.fit, newdata=drug.test.x)
+
+table(drug.test.y_hat, drug.test.y)
+```
+
+b) (2 pts) Use the tune function to perform cross validation over the set of cost parameters: cost=c(0.001, 0.01, 0.1, 1, 10, 100). (2 pts) What is the optimal cost and corresponding cross validated training error for this model? (2 pts) Print the confusion matrix for the best model. The best model can be found in the best.model variable returned by tune.
+
+```{r indent=indent1}
+tune.out <- tune(svm, recent_nicotine_use ~ ., data=drug.train, kernel="radial", 
+                 ranges=list(cost=c(0.001, 0.01, 0.1, 1, 10, 100)))
+
+summary(tune.out)
+tune.out$best.model
+```
+
+The optimal cost is 0.1 and the corresponding cross validated training error for that model is `r tune.out$best.performance * 100`%.
+
+```{r}
+best.svm.fit <- svm(recent_nicotine_use ~ ., data=drug.train, kernel="radial", cost=0.1)
+
+drug.test.y_hat <- predict(best.svm.fit, newdata=drug.test.x)
+
+table(drug.test.y_hat, drug.test.y)
+```

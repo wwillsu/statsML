@@ -1,0 +1,319 @@
+---
+title: "Homework Assignment 3"
+author: "William Su"
+date: "`r format(Sys.Date(), '%B %d, %Y')`"
+output: pdf_document
+---
+
+
+```{r setup, echo=FALSE}
+library(tidyverse)
+library(ISLR)
+library(glmnet)
+library(tree)
+library(maptree)
+library(randomForest)
+library(gbm)
+library(ROCR)
+# set global chunk options: images will be 7x5 inches
+knitr::opts_chunk$set(fig.width=7, fig.height=5)
+options(digits = 4)
+
+## indents are for indenting r code as formatted text
+## They may need to be adjusted depending on your OS
+# if your output looks odd, increase or decrease indent
+indent1 = '    '
+indent2 = '        '
+indent3 = '            '
+```
+
+
+# Predicting carseats sales using regularized regression methods (22 pts)
+
+We will use the Carseats dataset in the ISLR package. The dataset contains 400 observations on 11 variables. In this question, we will apply regularized regression methods in order to predict Sales using all other predictors. The following code randomly split Carseats into a training set consisting of only 50 observations (in order to make a small n case) and a test set consisting of the remaining observations. We use set.seed(123) in the beginning of the R code chunk to ensure reproducibility, and use model.matrix to construct the design matrix for appropriate dummy encoding for categorical predictors.
+
+```{r}
+set.seed(123)
+
+dat <- model.matrix(Sales~., Carseats)
+train = sample(nrow(dat), 50)
+x.train = dat[train, ]
+y.train = Carseats[train, ]$Sales
+
+# The rest as test data
+x.test = dat[-train, ]
+y.test = Carseats[-train, ]$Sales
+```
+
+(a). (2 pts) Fit a ridge regression model to the training set to predict Sales using all other variables as predictors. Use the built-in cross-validation in cv.glmnet to choose the optimal value of tuning parameter $\lambda$ from the following list of $\lambda$ values using a 5-fold CV. (2 pts) Report the $\lambda$.
+
+```{r}
+lambda.list.ridge = 1000 * exp(seq(0, log(1e-5), length = 100))
+```
+
+```{r ridge-regression}
+ridge_fit <- glmnet(x.train, y.train, alpha=0, lambda=lambda.list.ridge)
+
+cv_model <- cv.glmnet(x.train, y.train, alpha=0, lambda=lambda.list.ridge, nfolds=5)
+plot(cv_model)
+
+names(cv_model)
+best_lambda_ridge <- cv_model$lambda.min
+print(best_lambda_ridge)
+```
+
+(b). (2 pts) What is the training MSE for the model corresponding to the optimal value of $\lambda$ selected by the cross-validation above? (2 pts) What is the test MSE for that same model? (1 pts) Comment on your findings.
+
+```{r mse}
+predict_train <- predict(glmnet(x.train, y.train, alpha=0, lambda=best_lambda_ridge), newx=x.train)
+train_mse <- mean((predict_train - y.train)^2)
+print(train_mse)
+
+predict_test <- predict(glmnet(x.train, y.train, alpha=0, lambda=best_lambda_ridge), newx=x.test)
+test_mse <- mean((predict_test - y.test)^2)
+print(test_mse)
+```
+
+The test MSE is greater than the training MSE which makes sense.
+
+(c). (2 pts) Fit a lasso model to the training set to predict Sales using all other variables as predictors. Use the built-in cross-validation in cv.glmnet to choose the optimal value of tuning parameter $\lambda$ from the following list of $\lambda$ values using a 10-fold CV. (2 pts) Report the lasso coefficient estimates corresponding to the selected value of $\lambda$. (2 pts) Are there any coefficients set to zero in the model selected by cross-validation? What is the interpretation? Comment on your findings.
+
+```{r}
+lambda.list.lasso = 2 * exp(seq(0, log(1e-4), length = 100))
+```
+
+
+```{r lasso}
+lasso_fit <- glmnet(x.train, y.train, alpha=1, lambda=lambda.list.lasso)
+
+cv_model <- cv.glmnet(x.train, y.train, alpha=1, lambda=lambda.list.lasso, nfolds=10)
+plot(cv_model)
+
+best_lambda_lasso <- cv_model$lambda.min
+
+lasso_fit <- glmnet(x.train, y.train, alpha=1, lambda=best_lambda_lasso)
+coef(lasso_fit)
+```
+
+No, there aren't any coefficients set to zero in the model selected by cross-validation. It means all predictors affect carseat sales. I find it interesting that Age and Education have a negative affect on carseat sales.
+
+(d). (2 pts) What is the training MSE for the lasso model corresponding to the optimal value of $\lambda$ selected by cross-validation? (2 pts) What is the test MSE for that same model? (1 pts) Comment on your findings.
+
+```{r mse-lasso}
+predict_train <- predict(glmnet(x.train, y.train, alpha=1, lambda=best_lambda_lasso), newx=x.train)
+train_mse <- mean((predict_train - y.train)^2)
+print(train_mse)
+
+predict_test <- predict(glmnet(x.train, y.train, alpha=1, lambda=best_lambda_lasso), newx=x.test)
+test_mse <- mean((predict_test - y.test)^2)
+print(test_mse)
+```
+
+The test MSE is greater than the training MSE which makes sense.
+
+(e). (2 pts) Comment on the comparison between ridge and lasso estimates in this application.
+
+```{r}
+coef(glmnet(x.train, y.train, alpha=0, lambda=best_lambda_ridge), newx=x.test)
+```
+
+
+Ridge performs slightly better. Lasso didn't eliminate any variables in this case, so both methods kept all predictors. Both models have similar coefficients.
+
+# Using bootstrap to compute uncertainty about a parameter of interest (8 pts)
+
+In the past season (2024-2025), Stephen Curry, an NBA basketball player, had made 311 out of 784 three point shot attempts (39.7%). Use 10000 bootstrap samples to compute the 99% bootstrap confidence interval for Stephen Curry’s “true” end-of-season FG% using the quantile function in R. Print the endpoints of this interval. (Interesting practice: check back after the end of this season, and see if your bootstrap estimate is accurate!)
+
+```{r boot}
+shots <- c(rep(1, 311), rep(0, 784-311))
+
+N <- 10000
+bootstrap <- numeric(N)
+
+for (n in 1:N) {
+  sample <- sample(shots, length(shots), replace=TRUE)
+  bootstrap[n] <- mean(sample)
+}
+
+ci <- quantile(bootstrap, c(0.005, 0.995))
+print(ci)
+```
+
+# Analyzing drug use (40 pts)
+
+We apply several classification methods that we have covered in this course in analyzing the drug use data (drug.csv file attached in the Homework Assignment 3 on Canvas). The dataset includes a total of 1885 observations on 32 variables. A detailed description of the data set can be found here. Each row of the data contains observations of the following predictors:
+
+$\bullet$ ID: number of record in original database. Used for reference only.
+
+$\bullet$ Age: Age of the participant
+
+$\bullet$ Gender: Gender of the participant (M/F)
+
+$\bullet$ Education: Level of education of the participant
+
+$\bullet$ Country: Country of current residence of the participant
+
+$\bullet$ Ethnicity: Ethnicity of the participant
+
+$\bullet$ Nscore: NEO-FFI-R Neuroticism (Ranging from 12 to 60)
+
+$\bullet$ Escore: NEO-FFI-R Extraversion (Ranging from 16 to 59)
+
+$\bullet$ Oscore: NEO-FFI-R Openness (Ranging from 24 to 60)
+
+$\bullet$ Ascore: NEO-FFI-R Agreeableness (Ranging from 12 to 60)
+
+$\bullet$ Cscore: NEO-FFI-R Conscientiousness (Ranging from 17 to 59)
+
+$\bullet$ Impulsive: Impulsiveness measured by BIS-11
+
+$\bullet$ SS: Sensation Seeking measured by ImpSS
+
+In addition to these predictors, participants were also questioned concerning their use of 18 legal and illegal drugs (alcohol, amphetamines, amylnitrite, benzodiazepine, cannabis, chocolate, cocaine, caffeine, crack, ecstasy, heroin, ketamine, legal highs, LSD, methadone, mushrooms, nicotine and volatile substance abuse) and one fictitious drug (Semeron) which was introduced to identify over-claimers. All of the drugs use the class system of CL0-CL6:
+
+$\bullet$ CL0 = "Never Used"
+
+$\bullet$ CL1 = "Used over a decade ago"
+
+$\bullet$ CL2 = "Used in last decade"
+
+$\bullet$ CL3 = "Used in last year"
+
+$\bullet$ CL4 = "Used in last month"
+
+$\bullet$ CL5 = "Used in last week"
+
+$\bullet$ CL6 = "Used in last day".
+
+The following code loads in the data and give proper names to each of the predictors:
+
+```{r}
+drug <- read_csv('drug.csv',
+                 col_names=c('ID','Age','Gender','Education','Country',
+                             'Ethnicity','Nscore',
+                             'Escore','Oscore','Ascore','Cscore',
+                             'Impulsive','SS','Alcohol','Amphet','Amyl','Benzos',
+                             'Caff','Cannabis', 'Choc','Coke','Crack','Ecstasy',
+                             'Heroin','Ketamine','Legalh','LSD','Meth',
+                             'Mushrooms','Nicotine','Semer','VSA'))
+```
+
+(a). (2 pts) Define a new factor response variable recent_nicotine_use which is "Yes" if a person has used nicotine within a year, and "No" otherwise. This can be done by checking if the Nicotine variable is greater than or equal to CL3. Hint: use mutate with the ifelse command.
+
+```{r mutate}
+drug <- drug %>% mutate(recent_nicotine_use = factor(ifelse(Nicotine >= 'CL3',
+                                                            'YES',
+                                                            'NO')))
+glimpse(drug)
+```
+
+(b). (2 pts) We will only consider a subset of all predictors in subsequent tasks. To do so, we will create a new dataset that includes a subset of the original predictors. In particular, we will focus on all variables between age and SS (inclusively) as well as the new factor recent_nicotine_use you obtained in part (a).
+
+```{r new-drug}
+drug_new <- drug[, c('Age','Gender','Education','Country', 'Ethnicity',
+                     'Nscore', 'Escore','Oscore','Ascore','Cscore',
+                     'Impulsive','SS', 'recent_nicotine_use')]
+```
+
+(c). (2 pts) Split the dataset you obtained in part (b) into a training data set and a test data set. The training data should include 1000 randomly sampled observation and the test data should include the remaining observations. You will need the training and the test data for subsequent analysis.
+
+```{r split}
+sample <- sample(nrow(drug_new), 1000)
+drug.x.train <- drug_new[sample,]
+drug.y.train <- drug_new[sample,]$recent_nicotine_use
+
+drug.x.test <- drug_new[-sample,]
+drug.y.test <- drug_new[-sample,]$recent_nicotine_use
+```
+
+(d). (4 pts) As a benchmark method, fit a logistic regression to predict recent_nicotine_use using all other predictors in the training data you obtained in (c). Display the results by calling the summary function on the logistic regression object.
+
+```{r log-regression}
+log_fit <- glm(recent_nicotine_use ~ ., family="binomial", data=drug.x.train)
+
+summary(log_fit)
+```
+
+(e). (2 pts) Construct a single decision tree to predict recent_nicotine_use using all other predictors in the training data.
+
+```{r dec-tree}
+tree <- tree(recent_nicotine_use ~ ., data=drug.x.train, method="class")
+```
+
+(f). (2 pts) Use 5-fold cross-validation to select the best size of a tree which minimizes the cross-validation estimate of the test error rate. Use the function cv.tree, and set the argument FUN=prune.misclass. If multiple trees have the same minimum cross validated error rate, set best_size to the smallest tree size with that minimum rate. (2 pts) Report the best size you obtained.
+
+```{r prune}
+prune <- cv.tree(tree, FUN=prune.misclass, K=5)
+
+print(prune)
+best_size <- 7
+```
+
+The best size we obtained is 7 with a $dev of 334.
+
+(g). (2 pts) Prune the tree to the best size selected in the previous part and plot the tree using the draw.tree function from the maptree package (see Lab 6). Set nodeinfo=TRUE. (2 pts) Which variable is split first in this decision tree?
+
+```{r pruned}
+pruned <- prune.misclass(tree, best=best_size)
+
+draw.tree(pruned, nodeinfo=TRUE)
+```
+
+Country is split first in this decision tree.
+
+(h). (2 pts) Compute and print the confusion matrix for the test data using the function table. (Hint: Recall that the table function takes in two arguments: the first argument is the true classes, and the second argument is the predicted classes. To generate the predicted classes for the test data, set type="class" in the predict function.) (2 pts) Calculate the true positive rate (TPR) and false positive rate (FPR) for the confusion matrix. Show how you arrived at your answer.
+
+```{r}
+predict_test_class <- predict(pruned, newdata=drug.x.test, type="class")
+confusion_mat <- table(predict_test_class, drug.y.test)
+print(confusion_mat)
+
+TPR <- confusion_mat[4] / (confusion_mat[4] + confusion_mat[3])
+print(TPR)
+FPR <- confusion_mat[2] / (confusion_mat[1] + confusion_mat[2])
+print(FPR)
+```
+
+TPR = 0.7906, FPR = 0.4271 TPR = YES(actual)&YES(predicted) / (YES(actual)&YES(predicted) + YES(actual)&NO(predicted)). FPR = NO(actual)&YES(predicted) / (NO(actual)&NO(predicted) + NO(actual)&YES(predicted)).
+
+(i). (2 pts) Fit a boosting model to the training set with recent_nicotine_use as the response and the other variables as predictors. Use the gbm to fit a 1,000 tree boosted model and set the shrinkage value of 0.01. (2 pts) Which predictors appear to be the most important (Hint: use the summary function)?
+
+```{r boost}
+drug.x.train$recent_nicotine_use_num <- ifelse(drug.x.train$recent_nicotine_use=="YES", 1, 0)
+
+boost <- gbm(recent_nicotine_use_num ~ . -recent_nicotine_use, 
+             distribution="bernoulli", 
+             data=drug.x.train, 
+             n.trees=1000, 
+             shrinkage=0.01)
+summary(boost)
+```
+
+Age, Country, Education, Cscore, and SS seem to be the most important.
+
+(j). (2 pts) Now fit a random forest model to the same training set from the previous problem. Set importance=TRUE but use the default parameter values for all other inputs to the randomForest function. Print the random forest object returned by the random forest function. (1 pts) What is the out-of-bag estimate of error? (1 pts) How many variables were randomly considered at each split in the trees? (1 pts) How many trees were used to fit the data? Look at the variable importance. (1 pts) Is the order of important variables similar for both boosting and random forest models?
+
+```{r rand-forest}
+drug.x.train$recent_nicotine_use_num <- NULL
+
+forest <- randomForest(recent_nicotine_use ~ ., data=drug.x.train, importance=TRUE)
+print(forest)
+
+importance(forest)
+```
+
+The out-of-bag estimate of error is 29.6%. 3 were randomly considered at each split in the trees. 500 trees were used to fit the data. The order of important variables is not that similar for both boosting and random forest models. For the random forest model, Cscore, Oscore, Nscore, Escore, Ascore, and SS; in comparison, the boosting model values Age, Country, Education, Cscore, and SS.
+
+(k). (2 pts) Use both models to predict the response on the test data with a certain threshold. Predict that a person will have recent_nicotine_use = Yes if the predicted probability of recent_nicotine_use is greater than or equal to 20%. (2 pts) Print the confusion matrix for both the boosting and random forest models. (2 pts) In the random forest model, what fraction of the people predicted to use nicotine recently do in fact use nicotine recently? (Hint: use the predict function with type="prob" for random forests and type="response" for the boosting algorithm. See Lab 7).
+
+```{r predict}
+predict_boost <- predict(boost, newdata=drug.x.test, type="response")
+predict_boost <- ifelse(predict_boost >= .2, "YES", "NO")
+predict_forest <- predict(forest, newdata=drug.x.test, type="prob")
+predict_forest <- ifelse(predict_forest[, "YES"] >= .2, "YES", "NO")
+
+print(table(predict_boost, drug.y.test))
+print(table(predict_forest, drug.y.test))
+```
+
+In the random forest model, 477 out of 822 people predicted to use nicotine recently (477/(345+477) = 58.0%) actually do use nicotine recently. 
