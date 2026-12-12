@@ -1,0 +1,184 @@
+---
+title: "Homework 1"
+author: "William Su"
+date: "`r format(Sys.Date(), '%B %d, %Y')`"
+output: pdf_document
+---
+
+
+```{r setup, echo=FALSE}
+library(knitr)
+# set global chunk options: images will be 7x5 inches
+knitr::opts_chunk$set(fig.width=7, fig.height=5)
+options(digits = 4)
+
+## indents are for indenting r code as formatted text
+## They may need to be adjusted depending on your OS
+# if your output looks odd, increase or decrease indent
+indent1 = '    '
+indent2 = '        '
+indent3 = '            '
+```
+
+```{r start, warning=FALSE, message=FALSE}
+library("readr")
+library("dplyr")
+
+algae <- read_table2("algaeBloom.txt", col_names=c('season','size','speed',
+                                                   'mxPH','mnO2','Cl','NO3','NH4',
+                                                   'oPO4','PO4','Chla','a1','a2','a3',
+                                                   'a4','a5','a6','a7'), na="XXXXXXX")
+glimpse(algae)
+```
+
+
+
+1. Descriptive summary statistics (10 pts in total) Given the lack of further information on the problem domain, it is wise to investigate some of the statistical properties of the data, so as to get a better grasp of the problem. It is always a good idea to start our analysis with some kind of exploratory data analysis. A first idea of the statistical properties of the data can be obtained through a summary of its descriptive statistics.
+
+    (a) (2 pts) Count the number of observations in each season using summarise() in dplyr.
+
+```{r n-observations, indent=indent2}
+n <- algae %>% 
+  group_by(season) %>%
+  summarise(n())
+print(n)
+```
+
+    (b) (1 pts) Are there missing values in this dataset? (2 pts) Calculate the mean and variance of each chemical (Ignore a1 through a7). (1 pts) What do you notice about the magnitude of the two quantities for different chemicals?
+    
+```{r missing-val, indent=indent2}
+sum(is.na(algae))
+```
+
+        Yes, there are missing values in our dataset. 
+
+```{r mean-chem, indent=indent2}
+mean_chem <- algae %>% summarise(mean_mxPH = mean(mxPH, na.rm = TRUE),
+                                 mean_mnO2 = mean(mnO2, na.rm = TRUE),
+                                 mean_Cl = mean(Cl, na.rm = TRUE),
+                                 mean_NO3 = mean(NO3, na.rm = TRUE),
+                                 mean_NH4 = mean(NH4, na.rm = TRUE),
+                                 mean_oPO4 = mean(oPO4, na.rm = TRUE),
+                                 mean_PO4 = mean(PO4, na.rm = TRUE),
+                                 mean_Chla = mean(Chla, na.rm = TRUE))
+
+print(mean_chem)
+```
+
+```{r var-chem, indent=indent2}
+var_chem <- algae %>% summarise(var_mxPH = var(mxPH, na.rm = TRUE),
+                                var_mnO2 = var(mnO2, na.rm = TRUE),
+                                var_Cl = var(Cl, na.rm = TRUE),
+                                var_NO3 = var(NO3, na.rm = TRUE),
+                                var_NH4 = var(NH4, na.rm = TRUE),
+                                var_oPO4 = var(oPO4, na.rm = TRUE),
+                                var_PO4 = var(PO4, na.rm = TRUE),
+                                var_Chla = var(Chla, na.rm = TRUE))
+
+print(var_chem)
+```
+
+        I notice that different chemicals have significantly different magnitudes in terms of means and variances. For example, mxPH has a mean of 8.012 and var of 0.358, whereas NH4 has a mean of 501.3 and var of 3851585. There's a huge difference between the two.
+    
+    (c) (3 pts) Compute median and MAD of each chemical and compare the two sets of quantities (i.e., mean & variance vs. median & MAD). (1 pts) What do you notice?
+
+```{r med-chem, indent=indent2}
+med_chem <- algae %>% summarise(med_mxPH = median(mxPH, na.rm = TRUE),
+                                med_mnO2 = median(mnO2, na.rm = TRUE),
+                                med_Cl = median(Cl, na.rm = TRUE),
+                                med_NO3 = median(NO3, na.rm = TRUE),
+                                med_NH4 = median(NH4, na.rm = TRUE),
+                                med_oPO4 = median(oPO4, na.rm = TRUE),
+                                med_PO4 = median(PO4, na.rm = TRUE),
+                                med_Chla = median(Chla, na.rm = TRUE))
+
+print(med_chem)
+```  
+  
+```{r mad-chem, indent=indent2}
+mad_chem <- algae %>% summarise(mad_mxPH = mad(mxPH, na.rm = TRUE),
+                                mad_mnO2 = mad(mnO2, na.rm = TRUE),
+                                mad_Cl = mad(Cl, na.rm = TRUE),
+                                mad_NO3 = mad(NO3, na.rm = TRUE),
+                                mad_NH4 = mad(NH4, na.rm = TRUE),
+                                mad_oPO4 = mad(oPO4, na.rm = TRUE),
+                                mad_PO4 = mad(PO4, na.rm = TRUE),
+                                mad_Chla = mad(Chla, na.rm = TRUE))
+
+print(mad_chem)
+```  
+
+        I notice the median and MAD values for all chemicals are fairly similar except for mxPH (median = 8.06, MAD = 0.504) and mnO2 (median = 9.8, MAD = 2.05). This makes sense because median and MAD are less affected by outliers.
+
+2. Data visualization (8 pts in total) Most of the time, the information in the data set is also well captured graphically. Histogram, scatter plot, boxplot, Q-Q plot are frequently used tools for data visualization. Use ggplot for all of these visualizations.
+
+    (a) (2 pts) Produce a histogram of N H4 with the title ‘Histogram of NH4’ based on algae data set. (1 pts) Use an appropriate argument to show the probability instead of the frequency as the vertical axis. (1 pts) Is the distribution skewed?
+    
+        The distribution is heavily skewed.
+
+    (b) (1 pts) Add a density curve using geom_density() and (1 pts) rug plots using geom_rug() to above histogram.
+
+```{r NH4-hist, indent=indent2, warning=FALSE}
+library(ggplot2)
+
+ggplot(algae, aes(x=NH4)) + 
+  geom_histogram(aes(y=after_stat(density)), bins=20) +
+  geom_density(color="red") +
+  geom_rug(size=0.2) +
+  ggtitle("Histogram of NH4")
+```
+
+    (c) (1 pts) Create a boxplot with the title ‘A conditioned Boxplot of Algal a4’ for a4 grouped by speed. (Refer to help page for geom_boxplot()). (1 pts) What do you notice?
+        
+```{r a4-box, indent=indent2, warning=FALSE}
+ggplot(algae, aes(x=factor(speed, levels=c("low", "medium", "high")), y=a4)) + 
+  geom_boxplot() +
+  ggtitle("A conditioned Boxplot of Algal a4")
+```
+
+        I notice the medians across all three speed groups appear the same. There are more outliers in the high speed group. It also seems the medium speed group has the most variability, followed by high and then low.
+        
+3. Dealing with missing values (8 pts in total)
+
+    (a) (2 pts) How many observations contain missing values? (2 pts) How many missing values are there in each variable?
+    
+```{r missing-val-obs, indent=indent2}
+missing_val_obs <- 200 - sum(complete.cases(algae))
+
+print(missing_val_obs)
+```
+
+```{r missing-val-var, indent=indent2}
+missing_val_var <- algae %>% summarise(mxPH = sum(is.na(mxPH)),
+                                       mnO2 = sum(is.na(mnO2)),
+                                       Cl = sum(is.na(Cl)),
+                                       NO3 = sum(is.na(NO3)),
+                                       NH4 = sum(is.na(NH4)),
+                                       oPO4 = sum(is.na(oPO4)),
+                                       PO4 = sum(is.na(PO4)),
+                                       Chla = sum(is.na(Chla)))
+
+print(missing_val_var)
+```
+
+    (b) (3 pts) Removing observations with missing values: use filter() function in dplyr package to observations with any missing value, and save the resulting dataset (without missing values) as algae.del. (1 pts) Report how many observations are in algae.del.
+    
+```{r remove-na, indent=indent2}
+algae.del <- algae %>% filter(complete.cases(algae))
+
+dim(algae.del)
+```
+
+        184 observations.
+        
+4. In lecture we present the bias-variance tradeoff that takes the form...
+
+    (a) (2 pts) Which of the term(s) in the bias-variance tradeoff above represent the reducible error? (2 pts) Which term(s) represent the irreducible error?
+    
+        Reducible: $\operatorname{Var}(\hat{f}(\mathbf{x}_0)) + [\operatorname{Bias}(\hat{f}(\mathbf{x}_0))]^2$
+        
+        Irreducible: $\operatorname{Var}(\epsilon)$
+        
+    (b) (4 pts) Use the bias-variance tradeoff above to show that the expected test error is always at least as large as the irreducible error.
+    
+        In the case where $\hat{f}$ perfectly predicts $f$, both $\operatorname{Var}(\hat{f}(\mathbf{x}_0))$ and $[\operatorname{Bias}(\hat{f}(\mathbf{x}_0))]^2$ can equal zero. They are also always non-negative, which leaves only $\operatorname{Var}(\epsilon)$ as the minimum expected test error.

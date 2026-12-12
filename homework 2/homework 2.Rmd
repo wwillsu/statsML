@@ -1,0 +1,379 @@
+---
+title: "Homework 2"
+author: "William Su"
+date: "`r format(Sys.Date(), '%B %d, %Y')`"
+output: pdf_document
+---
+
+
+```{r setup, message=FALSE, echo=FALSE}
+library(knitr)
+library(tidyverse)
+library(ISLR)
+library(ROCR)
+library(MASS)
+
+# set global chunk options: images will be 7x5 inches
+knitr::opts_chunk$set(fig.width=7, fig.height=5)
+options(digits = 4)
+
+## indents are for indenting r code as formatted text
+## They may need to be adjusted depending on your OS
+# if your output looks odd, increase or decrease indent
+indent1 = '    '
+indent2 = '        '
+indent3 = '            '
+```
+
+# Linear regression (12 pts)
+
+In this problem, we will make use of the Auto data set, which is part of the ISLR package and can be directly accessed by the name Auto once the ISLR package is loaded. The dataset contains 9 variables of 392 observations of automobiles. The qualitative variable origin takes three values: 1, 2, and 3, where 1 stands for American car, 2 stands for European car, and 3 stands for Japanese car.
+
+```{r}
+glimpse(Auto)
+```
+
+
+1. (2 pts) Fit a linear model to the data, in order to predict mpg using all of the other predictors except for name. Present the estimated coefficients. (2 pts) With a 0.01 threshold, comment on whether you can reject the null hypothesis that there is no linear association between mpg with any of the predictors.
+
+```{r fit-lm, indent=indent1}
+linear_model <- lm(mpg ~ cylinders + displacement + horsepower + weight + acceleration + year + origin,
+                   data=Auto)
+
+print(summary(linear_model))
+```
+
+    With $\alpha = 0.01$, the overall F-test shows a highly significant linear relationship between mpg and at least one predictor (p < 2e-16). However, individually only displacement, weight, year, and origin are significant at the 0.01 level; cylinders, horsepower, and acceleration are not.
+    
+2. (2 pts) Take the whole dataset as training set. What is the training mean squared error of this model? Can you calculate the test mean squared error?
+
+```{r mse, indent=indent1}
+predicted_mpg <- predict(linear_model)
+
+mse <- mean((predicted_mpg - Auto$mpg)^2)
+
+print(mse)
+```
+
+The training MSE is 10.85. I cannot calculate the test mean squared error because we don't have a test data set. If the whole dataset is the training set, there's no more data in the test set.
+
+3. (2 pts) What gas mileage do you predict for an European car with 4 cylinders, displacement 133, horsepower of 117, weight of 3250, acceleration of 29, built in the year 1997? (Be sure to check how year is coded in the dataset).
+
+```{r predict, indent=indent1}
+print(predict(linear_model, data.frame(cylinders = 4,
+                                       displacement = 133,
+                                       horsepower = 117,
+                                       weight = 3250,
+                                       acceleration = 29,
+                                       year = 97,
+                                       origin = 2)))
+
+```
+
+    Note: “year” is coded from 70–82 in the dataset so predicting for year = 97 is extrapolating beyond the training range.
+
+4. (1 pts) On average, holding all other features fixed, what is the difference between the mpg of a Japanese car and the mpg of an American car? (1 pts) What is the difference between the mpg of a European car and the mpg of an American car?
+
+    On average, holding all other features fixed, the difference between the mpg of a Japanese car and the mpg of an American car is 2.86 and the difference between the mpg of a European car and the mpg of an American car is 1.43.
+
+5. (2 pts) On average, holding all other predictor variables fixed, what is the change in mpg associated with a 30-unit increase in horsepower?
+
+    On average, holding all other features fixed, the change in mpg associated with a 30-unit increase in horsepower is -0.51.
+
+# Algae Classification using Logistic regression (15 pts)
+
+```{r}
+algae <- read_table2("algaeBloom.txt",
+                     col_names=c('season','size','speed','mxPH','mnO2','Cl',
+                                 'NO3','NH4','oPO4','PO4','Chla','a1','a2',
+                                 'a3','a4','a5','a6','a7'),
+                     na="XXXXXXX")
+```
+
+In homework 1, we investigated basic exploratory data analysis for the algaeBloom dataset. One of the explaining variables is a1, which is a numerical attribute. Here, after standardization, we will transform a1 into a categorical variable with 2 levels: high and low, and conduct its classification using those 11 variables (i.e. everything but a1, a2, a3,. . . , a7).
+
+We first improve the normality of the numerical attributes by taking the log of all chemical variables. After log transformation, we impute missing values using the median method. Finally, we transform the variable a1 into a categorical variable with two levels: high if a1 is greater than 5, and low if a1 is smaller than or equal to 5.
+
+```{r}
+algae.transformed <- algae %>% mutate_at(vars(4:11), funs(log(.)))
+algae.transformed <- algae.transformed %>%
+mutate_at(vars(4:11),funs(ifelse(is.na(.),median(.,na.rm=TRUE),.)))
+# a1 == 0 means low
+algae.transformed <- algae.transformed %>% mutate(a1 = factor(as.integer(a1 > 5), levels = c(0, 1)))
+
+glimpse(algae.transformed)
+```
+
+Classification Task: We will build classification models to classify a1 into high vs. low using the dataset algae.transformed as above, and evaluate its training error rates and test error rates. We define a new function, named calc_error_rate(), that will calculate misclassification error rate.
+
+```{r}
+calc_error_rate <- function(predicted.value, true.value){
+  return(mean(true.value != predicted.value))
+}
+```
+
+Training/test sets: Split randomly the data set in a train and a test set:
+
+```{r}
+set.seed(1)
+test.indices = sample(1:nrow(algae.transformed), 50)
+algae.train=algae.transformed[-test.indices,]
+algae.test=algae.transformed[test.indices,]
+```
+
+In a binary classification problem, let $p$ represent the probability of class label "1", 
+which implies that $1 - p$ represents the probability of class label "0". The \textit{logistic function} (also called the "inverse logit") is the cumulative distribution function of the logistic distribution, which maps a real number $z$ to the open interval $(0, 1)$:
+
+$$p(z) = \frac{e^{z}}{1 + e^{z}}.$$
+
+1. (2 pts) Prove that indeed the inverse of a logistic function is the logit function:
+
+$$z(p) = \ln\left(\frac{p}{1 - p}\right).$$
+
+$$
+\begin{gathered}
+p = \frac{e^{z}}{1 + e^{z}} \\
+p + p e^{z} = e^{z} \\
+e^{z} - p e^{z} = p \\
+e^{z}(1 - p) = p \\
+e^{z} = \frac{p}{1 - p} \\
+\ln(e^{z}) = \ln\!\left(\frac{p}{1 - p}\right) \\
+z = \ln\!\left(\frac{p}{1 - p}\right) \\
+z(p) = \ln\!\left(\frac{p}{1 - p}\right)
+\end{gathered}
+$$
+
+By definition of inverse, $z(p(z))$ would have to $= z$ and $p(z(p))$ would have to $= p$.
+
+$$
+\begin{aligned}
+z(p(z)) &= \ln\!\left( \frac{\dfrac{e^{z}}{1 + e^{z}}}{1 - \dfrac{e^{z}}{1 + e^{z}}} \right) \\
+&= \ln\!\left( \frac{e^{z}}{1 + e^{z} - e^{z}} \right) \\
+&= \ln\!\left( \frac{e^{z}}{1} \right) \\
+&= z
+\end{aligned}
+$$
+
+$$
+\begin{aligned}
+p(z(p)) &= \frac{e^{\ln\!\left(\frac{p}{1 - p}\right)}}{1 + e^{\ln\!\left(\frac{p}{1 - p}\right)}} \\
+&= \frac{\dfrac{p}{1 - p}}{1 + \dfrac{p}{1 - p}} \\
+&= \frac{p}{1 - p + p} \\
+&= p
+\end{aligned}
+$$
+
+Thus the inverse of the logistic function is the logit function.
+
+2. Assume that $z = \beta_0 + \beta_1 x_1$, and $p = \text{logistic}(z)$. (2 pts) How does the odds of the outcome change if you increase $x_1$ by two? (1 pt) Assume $\beta_1$ is negative: what value does $p$ approach as $x_1 \to \infty$? (1 pt) What value does $p$ approach as $x_1 \to -\infty$?
+
+    Increasing $x_1$ by 2 changes the odds by a factor of $e^{2\beta_1}$. $p \to 0$ as $x_1 \to \infty$ and $p \to 1$ as $x_1 \to -\infty$. 
+
+3. Use logistic regression to perform classification in the data application above. Logistic regression specifically estimates the probability that an observation as a particular class label. We can define a probability threshold for assigning class labels based on the probabilities returned by the glm fit.
+In this problem, we will simply use the “majority rule”. If the probability is larger than 50% class as label "1". (2 pts) Fit a logistic regression to predict a1 given all other features (excluding a2 to a7) in the dataset using the glm function. (2 pts) Estimate the class labels using the majority rule and (2 pts) calculate the training and test errors using the calc_error_rate defined earlier.
+
+```{r glm, indent=indent1}
+glm.obj <- glm(a1 ~ season + size + speed + mxPH + mnO2 + Cl + NO3 + NH4 + oPO4 + PO4 + Chla, 
+               family=binomial,
+               data=algae.train)
+
+predicted.train.prob <- predict(glm.obj, algae.train, type = "response")
+predicted.test.prob <- predict(glm.obj, algae.test, type = "response")
+
+predicted.train.class <- ifelse(predicted.train.prob > 0.5, 1, 0)
+predicted.test.class <- ifelse(predicted.test.prob > 0.5, 1, 0)
+
+train.error <- calc_error_rate(predicted.train.class, algae.train$a1)
+print(train.error)
+test.error  <- calc_error_rate(predicted.test.class, algae.test$a1)
+print(test.error)
+```
+
+4. We will construct ROC curve based on the predictions of the test data from the model we obtained from the logistic regression above. (3 pts) Plot the ROC for the test data for the logistic regression fit. Compute the area under the curve(AUC).
+
+```{r roc, indent=indent1}
+pred <- prediction(predicted.test.prob, algae.test$a1)
+
+perf <- performance(pred, "tpr", "fpr")
+
+plot(perf, main="ROC Curve")
+
+auc_value <- performance(pred, "auc")@y.values[[1]]
+print(auc_value)
+```
+
+# Algae Classification using Discriminant Analysis (12 pts)
+
+1. (4 pts) In LDA we assume that $\Sigma_1 = \Sigma_2$. Use LDA to predict whether $a_1$ is high or low using the \texttt{MASS::lda()} function. The \texttt{CV} argument in the \texttt{MASS::lda()} function uses Leave-one-out cross validation (LOOCV) when estimating the fitted values to avoid overfitting. Set the \texttt{CV} argument to \texttt{TRUE}, so the program will automatically do cross-validation. Plot an ROC curve for the fitted values.
+
+```{r lda, indent=indent1}
+lda.fit <- lda(a1 ~ season + size + speed + mxPH + mnO2 + Cl + NO3 + NH4 + oPO4 + PO4 + Chla, 
+               data=algae.transformed,
+               CV=TRUE)
+
+lda.prob <- lda.fit$posterior[ , "1"]
+
+valid_indices <- which(!is.na(lda.prob))
+
+pred.lda <- prediction(lda.prob, algae.transformed$a1[valid_indices])
+
+perf.lda <- performance(pred.lda, "tpr", "fpr")
+
+plot(perf.lda, main="LDA ROC Curve")
+```
+
+2. Quadratic discriminant analysis (QDA) is strictly more flexible than LDA
+because it is not required that $\Sigma_1 = \Sigma_2$. In this sense, LDA can
+be considered a special case of QDA with the covariances constrained to be the
+same. (2 pts) Use a quadratic discriminant model to predict the \texttt{a1} using the
+function \texttt{MASS::qda}. Again setting \texttt{CV = TRUE}, plot the ROC on
+the same plot as the LDA ROC. (2 pts) Compute the area under the ROC (AUC) for each model. To get the predicted class probabilities, look at the value of \texttt{posterior} in the \texttt{lda} and
+\texttt{qda} objects. (2 pts) Which model has better performance? (2 pts) Briefly explain, in terms of the bias--variance tradeoff, why you believe the better model outperforms the worse
+model.
+
+```{r qda, indent=indent1}
+qda.fit <- qda(a1 ~ season + size + speed + mxPH + mnO2 + Cl + NO3 + NH4 + oPO4 + PO4 + Chla, 
+               data=algae.transformed,
+               CV=TRUE)
+
+qda.prob <- qda.fit$posterior[ , "1"]
+
+valid_indices <- which(!is.na(qda.prob))
+
+pred.qda <- prediction(qda.prob, algae.transformed$a1[valid_indices])
+
+perf.qda <- performance(pred.qda, "tpr", "fpr")
+
+plot(perf.lda, main = "ROC Curves: LDA vs QDA")
+plot(perf.qda, col = "red", add = TRUE)
+legend("bottomright",
+       legend = c("LDA", "QDA"),
+       col = c("black", "red"),
+       lwd = 2)
+
+auc.lda <- performance(pred.lda, "auc")@y.values[[1]]
+print(auc.lda)
+
+auc.qda <- performance(pred.qda, "auc")@y.values[[1]]
+print(auc.qda)
+```
+
+    QDA has slightly better performance than LDA, with AUC = 0.831 > 0.8305 for LDA. QDA is more flexible (lower bias, higher variance) than LDA. Here the sample size and true class boundaries appear to be complex enough that the extra flexibility helps slightly more than it hurts, giving a marginal AUC improvement to QDA.
+    
+# Fundamentals of the bootstrap (10 pts)
+
+In the first part of this problem we will explore to understand the fact that approximately 1/3 of the observations in a bootstrap sample are out-of-bag.
+
+1. (4 pts) Given a sample of size n, what is the probability that any observation j is not in a bootstrap sample? Express your answer as a function of n.
+
+$$P(\text{obs. j not in bootstrap sample}) = \left(1 - \frac{1}{n}\right)^n$$
+
+2. (2 pts) Compute the above probability for n = 1000.
+
+```{r prob, indent=indent1}
+n = 1000
+prob <- (1 - (1/n))^n
+print(prob)
+```
+
+3. (4 pts) Verify that your calculation is reasonable by resampling the numbers 1 to 1000 with replacement and printing the ratio of missing observations. Hint: use the unique and length functions to identify how many unique observations are in the sample. Note that the answer does not have to be exactly the same as what you get in b) due to randomness in sampling.
+
+```{r resample, indent=indent1}
+bootstrap_sample <- sample(1:1000, size = 1000, replace = TRUE)
+print(bootstrap_sample)
+unique_obs <- length(unique(bootstrap_sample))
+print(unique_obs)
+missing_obs <- 1000 - unique_obs
+print(missing_obs)
+ratio_missing <- missing_obs / 1000
+print(ratio_missing)
+```
+
+    The empirical ratio is very close to the theoretical probability.
+    
+# Cross-validation estimate of test error (12 pts)
+
+In this problem, we will apply cross-validation to estimate test error rate of logistic regression on the Smarket dataset available in ISLR package. The dataset contains daily percentage returns for the S&P 500 stock index between 2001 and 2005. In particular, the data contains 1250 observations on the following 9 variables:
+
+$\bullet$ Year: The year that the observation was recorded
+
+$\bullet$ Lag1: Percentage return for previous day
+
+$\bullet$ Lag2: Percentage return for 2 days previous
+
+$\bullet$ Lag3: Percentage return for 3 days previous
+
+$\bullet$ Lag4: Percentage return for 4 days previous
+
+$\bullet$ Lag5: Percentage return for 5 days previous
+
+$\bullet$ Volume: Volume of shares traded (number of daily shares traded in billions)
+
+$\bullet$ Today: Percentage return for today
+
+$\bullet$ Direction: A factor with levels Down and Up indicating whether the market had a positive or negative return on a given day
+
+We are interested in building a classifier in order to predict Direction using all variables except for Year and Today as predictors. We do the following transformation to convert the factor response into binary values: 0 for Down and 1 for Up.
+
+```{r}
+dat = subset(Smarket, select = -c(Year,Today))
+dat$Direction = ifelse(dat$Direction == "Up", 1, 0)
+
+glimpse(dat)
+```
+
+In this problem, we will again simply use the "majority rule". If the predicted probability is larger than 50%, classify the observation as 1.
+
+1. (2 pts) Split dat into a training set of 700 observations, and a test set of the remaining observations. (2 pts) Fit a logistic regression model, on the training data, to predict the Direction using all other variables except for Year and Today as predictors. (2 pts) Calculate the error rate of this model on the test data. Use set.seed(123) in the begining of your answer.
+
+```{r regression, indent=indent1}
+set.seed(123)
+train.indices = sample(1:nrow(dat), 700)
+dat.train=dat[train.indices,]
+dat.test=dat[-train.indices,]
+
+glm.dat <- glm(Direction ~ ., 
+               family=binomial,
+               data=dat.train)
+
+predicted.test.prob <- predict(glm.dat, dat.test, type = "response")
+
+predicted.test.class <- ifelse(predicted.test.prob > 0.5, 1, 0)
+
+test.error  <- calc_error_rate(predicted.test.class, dat.test$Direction)
+print(test.error)
+```
+
+2. (4 pts) Use a 10-fold cross-validation approach on the whole dat to estimate the test error rate. (2 pts) Report the estimated test error rate you obtain. Use set.seed(123) in the begining of your answer.
+
+```{r k-fold, indent=indent1}
+do.chunk <- function(chunkid, folddef, dat, ...){
+  # Get training index
+  train = (folddef!=chunkid)
+  # Get training set and validation set
+  dat.train = dat[train, ]
+  dat.val = dat[-train, ]
+  # Train logistic regression model on training data
+  fit.train = glm(Direction ~ ., family = binomial, data = dat.train)
+  # get predicted value on the validation set
+  pred.val = predict(fit.train, newdata = dat.val, type = "response")
+  pred.val = ifelse(pred.val > .5, 1,0)
+  data.frame(fold = chunkid,
+             val.error = mean(pred.val != dat.val$Direction))
+}
+```
+
+```{r 10-fold, indent=indent1}
+set.seed(123)
+
+nfold <- 10
+n <- nrow(dat)
+folddef <- sample(rep(1:nfold, length.out = n))
+
+cv_results <- lapply(1:nfold, do.chunk, folddef = folddef, dat = dat)
+cv_results_df <- do.call(rbind, cv_results)
+
+cv_error <- mean(cv_results_df$val.error)
+
+print(cv_error)
+```
